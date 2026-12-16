@@ -35,3 +35,10 @@
 - A（boot 负责人）确认：boot.asm 的加载地址、内核读取地址与跳转地址与本表一致。
 - 确认日期：____
 - 签名/备注：____
+
+## 5. 交接接口与待确认项（按人交接）
+
+- A -> C：`paging_map()` 最终签名、页目录物理地址 0x200000、内核栈顶值
+- B -> C：`console.h`、`kbd_getchar()` 约定（D5 交实现），shell 禁止直接读 0x60
+- A -> B：`KERNEL_SECTORS` 值、加载地址 0x100000、`entry.asm` 栈顶值、`vmlinux.lds`
+- 说明：当前链接脚本路径为 `scripts/kernel.ld`；若 A 使用 `vmlinux.lds`，需在群里确认统一命名。
