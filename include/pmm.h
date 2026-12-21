@@ -1,12 +1,14 @@
 #ifndef PMM_H
 #define PMM_H
+
 #include "types.h"
 
-#define PAGE_SIZE 4096u
+void     pmm_init(void);
+uint32_t pmm_alloc(void);          /* returns physical address, 0 on OOM */
+void     pmm_free(uint32_t addr);
+uint32_t pmm_free_pages(void);
+uint32_t pmm_total_pages(void);
 
-void pmm_init(void);
-uint32_t pmm_alloc_frame(void);
-void pmm_free_frame(uint32_t phys_addr);
-uint32_t pmm_free_count(void);
-uint32_t pmm_total_count(void);
-#endif
+extern uint32_t *mem_map;
+
+#endif /* PMM_H */

@@ -2,11 +2,11 @@
 #include "console.h"
 
 #define KASSERT(cond, msg) do { \
-    if (!(cond)) { printf("[FAIL] %s\n", msg); return -1; } \
+    if (!(cond)) { console_printf("[FAIL] %s\n", msg); return -1; } \
 } while (0)
 
 int test_pmm_stress(void) {
-    printf("[TEST] pmm stress start\n");
+    console_printf("[TEST] pmm stress start\n");
     uint32_t free0 = pmm_free_count();
     uint32_t total = pmm_total_count();
     (void)free0; (void)total;

@@ -2,11 +2,11 @@
 #include "console.h"
 
 #define KASSERT(cond, msg) do { \
-    if (!(cond)) { printf("[FAIL] %s\n", msg); return -1; } \
+    if (!(cond)) { console_printf("[FAIL] %s\n", msg); return -1; } \
 } while (0)
 
 int test_kmalloc_overlap(void) {
-    printf("[TEST] kmalloc overlap start\n");
+    console_printf("[TEST] kmalloc overlap start\n");
     KASSERT(1, "placeholder");
     return 0;
 }

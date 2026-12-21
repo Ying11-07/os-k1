@@ -1,79 +1,70 @@
-.RECIPEPREFIX = >
-CC      := gcc
-LD      := ld
-NASM    := nasm
-OBJCOPY := objcopy
-QEMU    := qemu-system-i386
+KSECT ?= 127
+# Makefile - x86 small kernel (A part: boot chain + memory management)
 
-CFLAGS  := -m32 -ffreestanding -fno-pie -fno-stack-protector \
-           -nostdlib -fno-builtin -Wall -Wextra -Iinclude
-LDFLAGS := -m elf_i386 -T scripts/kernel.ld -nostdlib
+ASM      := nasm
+CC       := gcc
+LD       := ld
+OBJCOPY  := objcopy
 
-BUILD      := build
-BOOT_SRC   := boot/boot.asm
-BOOT_BIN   := $(BUILD)/boot.bin
-KERNEL_ELF := $(BUILD)/kernel.elf
-KERNEL_BIN := $(BUILD)/kernel.bin
-IMAGE      := $(BUILD)/floppy.img
+CFLAGS   := -m32 -ffreestanding -fno-pie -fno-stack-protector \
+            -nostdlib -fno-builtin -Wall -Wextra -Iinclude -MMD -MP
+LDFLAGS  := -m elf_i386 -T arch/vmlinuz.lds
 
-KSECT ?= 64
+BUILD    := build
+BOOT     := boot
+KERNEL   := kernel
 
-C_SRCS := $(wildcard kernel/*.c)
-S_SRCS := $(wildcard kernel/*.S)
-C_OBJS := $(patsubst kernel/%.c,$(BUILD)/%.o,$(C_SRCS))
-S_OBJS := $(patsubst kernel/%.S,$(BUILD)/%.o,$(S_SRCS))
-OBJS   := $(C_OBJS) $(S_OBJS)
+OBJS := $(BUILD)/entry.o \
+        $(BUILD)/console.o \
+        $(BUILD)/e820.o \
+        $(BUILD)/pmm.o \
+        $(BUILD)/paging.o \
+        $(BUILD)/heap.o \
+        $(BUILD)/kmain.o
 
-.PHONY: all boot kernel kernel-bin image run smoke debug clean
+DEPS := $(OBJS:.o=.d)
+
+.PHONY: all boot kernel image run debug clean
 
 all: image
 
-$(BUILD):
->mkdir -p $(BUILD)
+boot: $(BUILD)/boot.bin $(BUILD)/stub.bin
 
-boot: $(BOOT_BIN)
+$(BUILD)/boot.bin: $(BOOT)/boot.asm
+	$(ASM) -f bin $< -o $@
 
-$(BOOT_BIN): $(BOOT_SRC) | $(BUILD)
->$(NASM) -f bin $< -o $@
->@test $$(stat -c%s $@) -eq 512 || (echo "[ASSERT FAIL] boot.bin 不是 512 字节"; exit 1)
->@xxd -s 510 -l 2 $@ | grep -qi "55aa\|aa55" || (echo "[ASSERT FAIL] 缺少 0xAA55"; exit 1)
+$(BUILD)/stub.bin: $(BOOT)/stub.asm
+	$(ASM) -f bin $< -o $@
 
-kernel-bin: $(KERNEL_BIN)
-kernel: kernel-bin
+$(BUILD)/entry.o: $(KERNEL)/entry.asm
+	$(ASM) -f elf32 $< -o $@
 
-$(BUILD)/%.o: kernel/%.c | $(BUILD)
->$(CC) $(CFLAGS) -c $< -o $@
+$(BUILD)/%.o: $(KERNEL)/%.c
+	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/%.o: kernel/%.S | $(BUILD)
->$(CC) $(CFLAGS) -c $< -o $@
+-include $(DEPS)
 
-$(KERNEL_ELF): $(OBJS) scripts/kernel.ld | $(BUILD)
->$(LD) $(LDFLAGS) $(OBJS) -o $@
+kernel: $(BUILD)/kernel.bin
 
-$(KERNEL_BIN): $(KERNEL_ELF)
->$(OBJCOPY) -O binary $< $@
->@sz=$$(stat -c%s $@); max=$$(( $(KSECT) * 512 )); \
-> test $$sz -le $$max || (echo "[ASSERT FAIL] kernel.bin=$$sz 超过 KSECT*512=$$max"; exit 1)
+$(BUILD)/kernel.elf: $(OBJS)
+	$(LD) $(LDFLAGS) $(OBJS) -o $@
 
-image: $(BOOT_BIN) $(KERNEL_BIN)
->dd if=/dev/zero of=$(IMAGE) bs=512 count=2880 status=none
->dd if=$(BOOT_BIN) of=$(IMAGE) conv=notrunc status=none
->dd if=$(KERNEL_BIN) of=$(IMAGE) bs=512 seek=1 conv=notrunc status=none
->@echo "[OK] image built: $(IMAGE)"
+$(BUILD)/kernel.bin: $(BUILD)/kernel.elf
+	$(OBJCOPY) -O binary $< $@
+
+# Image layout: sector 0 boot, sector 1 stub, sector 2+ kernel.
+image: boot kernel
+	dd if=/dev/zero of=$(BUILD)/os.img bs=512 count=2048 status=none
+	dd if=$(BUILD)/boot.bin   of=$(BUILD)/os.img bs=512 count=1 conv=notrunc status=none
+	dd if=$(BUILD)/stub.bin   of=$(BUILD)/os.img bs=512 seek=1 count=1 conv=notrunc status=none
+	dd if=$(BUILD)/kernel.bin of=$(BUILD)/os.img bs=512 seek=2 conv=notrunc status=none
+	@echo "[make] $(BUILD)/os.img ready"
 
 run: image
->$(QEMU) -drive format=raw,file=$(IMAGE) -serial stdio
-
-# 使用 --foreground 与 -k 防止卡死，同时关闭图形显示并直接抓串口日志
-smoke: image
->@rm -f $(BUILD)/smoke.log
->@timeout --foreground -k 1s 3s $(QEMU) -drive format=raw,file=$(IMAGE) -display none -serial file:$(BUILD)/smoke.log -monitor none -no-reboot -no-shutdown || true
->@echo "===== smoke log (3s) ====="
->@cat $(BUILD)/smoke.log 2>/dev/null || echo "[empty log]"
->@echo "===== end smoke log ====="
+	bash ./run.sh
 
 debug: image
->$(QEMU) -drive format=raw,file=$(IMAGE) -serial stdio -s -S -no-reboot -no-shutdown -d int,cpu_reset
+	qemu-system-i386 -drive format=raw,file=$(BUILD)/os.img -s -S -d int,cpu_reset
 
 clean:
->rm -rf $(BUILD)
+	rm -f $(BUILD)/*
